@@ -117,3 +117,19 @@ jobs:
           done
           echo "Commits checked: $(echo "$commits" | wc -w)"
           exit "$missing"
+
+  # The one check the main ruleset requires, as in Agent Router. It waits for every job above,
+  # so auto-merge cannot merge while any of them is still running, and a new job only needs adding here.
+  ci-required:
+    needs: [test, adk, openai-agents, apps, build, local-gateway, sign-off]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Every CI job passed
+        env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: |
+          if [ "$FAILED" = "true" ]; then
+            echo "::error::A CI job failed or was cancelled."
+            exit 1
+          fi
