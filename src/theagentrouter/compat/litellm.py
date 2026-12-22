@@ -43,6 +43,7 @@ from ..models import model_cost as _model_cost
 from ..responses import ResponsesAPIResponse
 from ..tokens import token_counter as _token_counter
 from ..types import Choices, Delta, Message, ModelResponse, ModelResponseStream, StreamingChoices, Usage
+from ..types import ToolCall as _ToolCall
 
 drop_params = False  # as in LiteLLM: True drops parameters the provider does not take, instead of raising
 api_base = None
@@ -154,11 +155,22 @@ class ChatCompletionToolCallFunctionChunk(_AttrDict):
     """`name` and `arguments`."""
 
 
-class ChatCompletionMessageToolCall(_AttrDict):
+class _ToolCallType(type):
+    """In LiteLLM, the tool calls on a response are instances of these classes, and frameworks check that.
+
+    The OpenAI Agents SDK (0.28 and later) drops any tool call on a response message that is not a
+    `ChatCompletionMessageToolCall`. The tool calls on this SDK's responses are `types.ToolCall`s, so they count too.
+    """
+
+    def __instancecheck__(cls, obj: Any) -> bool:
+        return isinstance(obj, _ToolCall) or super().__instancecheck__(obj)
+
+
+class ChatCompletionMessageToolCall(_AttrDict, metaclass=_ToolCallType):
     """`id`, `type`, `function`, and `index` when streamed. ADK reads `.type` and `["id"]` alike."""
 
 
-class ChatCompletionDeltaToolCall(_AttrDict):
+class ChatCompletionDeltaToolCall(_AttrDict, metaclass=_ToolCallType):
     """A tool call in a stream chunk: `index`, `id`, `type`, `function`."""
 
 

@@ -236,3 +236,22 @@ def test_names_frameworks_import():
     ):
         assert hasattr(litellm.types.utils, name)
     assert litellm.cache is None and litellm._async_success_callback == []
+
+
+TOOLS = [{"type": "function", "function": {"name": "search_refunds", "parameters": {"type": "object"}}}]
+
+
+@pytest.mark.parametrize("model", ["openai/gpt-4o-mini", "anthropic/claude-haiku-4-5"])
+def test_tool_calls_are_litellm_tool_call_instances(fake, model):
+    # The OpenAI Agents SDK 0.28 drops tool calls that fail this check, so the agent stops with no answer.
+    r = litellm.completion(model=model, messages=HELLO, tools=TOOLS, api_base=fake.url, max_tokens=50)
+    call = r.choices[0].message.tool_calls[0]
+    assert isinstance(call, litellm.types.utils.ChatCompletionMessageToolCall)
+    stream = litellm.completion(model=model, messages=HELLO, tools=TOOLS, api_base=fake.url, max_tokens=50, stream=True)
+    deltas = [c for chunk in stream for ch in chunk.choices for c in (ch.delta.tool_calls or [])]
+    assert deltas and all(isinstance(d, litellm.types.utils.ChatCompletionDeltaToolCall) for d in deltas)
+    # What frameworks build themselves still counts, and other values do not.
+    assert isinstance(
+        litellm.ChatCompletionMessageToolCall(id="c", type="function"), litellm.ChatCompletionMessageToolCall
+    )
+    assert not isinstance({"id": "c"}, litellm.types.utils.ChatCompletionMessageToolCall)
