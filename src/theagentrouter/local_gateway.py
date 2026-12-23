@@ -874,13 +874,14 @@ def _credential_fingerprints(providers: list[str], env: dict[str, str]) -> dict[
     return fingerprints
 
 
-def check_credentials(state: dict) -> None:
-    """Report rotated credentials rather than silently continuing to use the old key."""
-    current = _credential_fingerprints(state.get("providers", []), dict(os.environ))
+def check_credentials(state: dict, providers: set[str]) -> None:
+    """Report rotated credentials of the providers a call uses, rather than silently continuing to use the old key."""
+    current = _credential_fingerprints(sorted(providers), dict(os.environ))
     previous = state.get("credential_fingerprints", {})
-    if any(provider in previous and previous[provider] != value for provider, value in current.items()):
+    changed = [provider for provider, value in current.items() if previous.get(provider, value) != value]
+    if changed:
         raise exceptions.AuthenticationError(
-            "provider credentials changed since the local gateway started; "
+            f"provider credentials changed since the local gateway started ({', '.join(changed)}); "
             "call local_gateway.stop() when other programs have finished, then retry to load the new keys"
         )
 
@@ -1210,7 +1211,8 @@ def ensure(model: str) -> dict:
         state = running()
         current = routes_mod.list_routes()
         if serves(state, model, current):
-            check_credentials(state)
+            used = current[model].models if model in current else (model,)
+            check_credentials(state, {m.split("/", 1)[0] for m in used})
             return state
         if state and state.get("versions") != versions():
             raise exceptions.BadRequestError(

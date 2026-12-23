@@ -11,6 +11,7 @@ All notable changes to this project are listed here. The format follows [Keep a 
 ### Fixed
 
 - OpenAI Agents SDK 0.28 agents run tools again after `install_as_litellm()`. 0.28 drops a response's tool calls unless they are LiteLLM's `ChatCompletionMessageToolCall`, so a non-streaming `Runner.run()` ended with no tool call and an empty `final_output`. The tool calls on responses and stream chunks now count as `litellm.types.utils.ChatCompletionMessageToolCall` and `ChatCompletionDeltaToolCall`, as in LiteLLM.
+- A changed provider key stops only the calls that use that provider, directly or through a route. Before, every call through the local gateway raised `AuthenticationError` until the gateway was stopped. The message names the provider.
 
 ## [0.1.0a12] - 2026-11-06
 

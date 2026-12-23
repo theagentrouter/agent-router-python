@@ -253,7 +253,7 @@ def test_a_changed_key_says_how_to_load_it(env, monkeypatch):
     }
     monkeypatch.setenv("OPENAI_API_KEY", "acme-new")
     with pytest.raises(exceptions.AuthenticationError, match="local_gateway.stop"):
-        local_gateway.check_credentials(state)
+        local_gateway.check_credentials(state, {"openai"})
 
 
 @needs_aigw

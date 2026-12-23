@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 import theagentrouter as ar
-from theagentrouter import anthropic_format, exceptions, local_gateway, routing, transport
+from theagentrouter import anthropic_format, exceptions, local_gateway, routes, routing, transport
 from theagentrouter.compat import litellm
 
 from .test_local_gateway import env as gateway_env
@@ -191,6 +191,31 @@ def test_rotated_provider_key_is_reported_before_a_request(env, monkeypatch):
     monkeypatch.setattr(local_gateway, "running", lambda: state)
     with pytest.raises(exceptions.AuthenticationError, match="credentials changed"):
         routing.resolve("openai/gpt-4o-mini")
+
+
+def test_a_rotated_key_blocks_only_the_calls_that_use_it(env, monkeypatch):
+    monkeypatch.setattr(local_gateway, "installed", lambda: True)
+    ar.route("both", primary="openai/gpt-4o-mini", fallbacks=["anthropic/claude-haiku-5-5"])
+    ar.route("one", primary="openai/gpt-4o-mini")
+    providers = ["anthropic", "openai"]
+    state = {
+        "pid": 42,
+        "port": 9,
+        "providers": providers,
+        "models": ["anthropic/claude-haiku-5-5", "openai/gpt-4o-mini"],
+        "routes": ["both", "one"],
+        "routes_fingerprint": routes.fingerprint(ar.list_routes()),
+        "versions": local_gateway.versions(),
+        "credential_fingerprints": local_gateway._credential_fingerprints(providers, dict(os.environ)),
+    }
+    monkeypatch.setattr(local_gateway, "running", lambda: state)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "acme-rotated-key")
+    assert routing.resolve("openai/gpt-4o-mini").provider == "openai"
+    assert local_gateway.ensure("openai/gpt-4o-mini") is state
+    assert routing.resolve("one").model == "one"
+    for name in ("anthropic/claude-haiku-5-5", "both"):
+        with pytest.raises(exceptions.AuthenticationError, match=r"credentials changed.*\(anthropic\)"):
+            routing.resolve(name)
 
 
 def test_missing_previous_provider_key_does_not_stop_shared_gateway(env, monkeypatch):

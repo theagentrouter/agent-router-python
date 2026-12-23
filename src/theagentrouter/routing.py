@@ -311,7 +311,7 @@ def _named_endpoint(model: str, api_base: str, api_key: str | None, headers: dic
 
 
 def _through_local(state: dict, model: str, provider: str, headers: dict[str, str]) -> Target:
-    local_gateway.check_credentials(state)
+    local_gateway.check_credentials(state, {provider})
     # The name as written, as to any gateway; the gateway's rule for it passes the provider its own name.
     return Target(
         "local gateway", _format(provider), local_gateway.url(state, provider), None, model, provider, headers
