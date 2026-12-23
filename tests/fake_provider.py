@@ -5,7 +5,8 @@ Behaviour, for both formats:
 - tools offered and the last message is not a tool result: the reply calls the first tool
   with {"query": <last user text>};
 - otherwise: a text reply "echo: <last text>".
-- model names starting with "err-" return errors: err-429, err-401, err-500, err-context, err-budget.
+- model names starting with "err-" return errors: err-429, err-401, err-500, err-context, err-budget,
+  err-model-access (OpenAI's 403 for a model the key's project may not use).
 - the model "slow-stream", streamed, sends 40 chunks 0.2 seconds apart.
 - the model "refuses-max-tokens" answers max_tokens with OpenAI's 400 for its newer models.
 Every request is recorded in FakeProvider.requests as (path, headers, body).
@@ -103,6 +104,10 @@ class FakeProvider:
                             },
                         },
                     )
+                if bare == "err-model-access":
+                    message = f"Project `proj_acme` does not have access to model `{bare}`"
+                    error = {"message": message, "type": "invalid_request_error", "param": None}
+                    return self._json(403, {"error": {**error, "code": "model_not_found"}})
                 if bare in ERRORS:
                     status, message = ERRORS[bare]
                     return self._json(status, {"error": {"message": message, "type": "error"}})

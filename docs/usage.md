@@ -238,8 +238,8 @@ except exceptions.RateLimitError:
 | `ContextWindowExceededError` | The messages are too long for the model |
 | `ContentPolicyViolationError` | The provider refused the content |
 | `AuthenticationError` | The key is missing or wrong |
-| `PermissionDeniedError` | The key cannot use this model |
-| `NotFoundError` | The model does not exist |
+| `PermissionDeniedError` | The key may not make this call, or a gateway you set refused it |
+| `NotFoundError` | The model does not exist, or OpenAI says the key's project cannot use it. OpenAI sends that refusal with status 403, which `status_code` keeps, as in LiteLLM |
 | `RateLimitError` | Too many requests |
 | `BudgetExceededError` | A gateway's budget is used up. It is a kind of `RateLimitError` |
 | `Timeout` | No answer within `timeout` |

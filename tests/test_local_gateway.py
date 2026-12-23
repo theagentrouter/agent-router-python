@@ -506,6 +506,10 @@ def test_real_gateway_end_to_end(real_gateway, env, capsys, monkeypatch):
     monkeypatch.setitem(theagentrouter.model_cost, "acme/err-429", {})
     with pytest.raises(exceptions.RateLimitError):
         theagentrouter.completion(model="acme/err-429", messages=HELLO)
+    # A model the key's project may not use: the gateway passes on the code that names the error.
+    monkeypatch.setitem(theagentrouter.model_cost, "acme/err-model-access", {})
+    with pytest.raises(exceptions.NotFoundError, match="does not have access to model"):
+        theagentrouter.completion(model="acme/err-model-access", messages=HELLO)
 
 
 @needs_aigw

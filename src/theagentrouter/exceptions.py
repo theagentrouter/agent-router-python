@@ -226,6 +226,10 @@ def from_http(status: int, text: str, model: str | None, provider: str | None) -
         any(c in _code_of(body).split() for c in _BUDGET_CODES) or any(h in lower for h in _BUDGET_HINTS)
     ):
         cls = BudgetExceededError
+    elif {"invalid_request_error", "model_not_found"} <= set(_code_of(body).split()):
+        # OpenAI answers 403 with this code for a model the key's project may not use. LiteLLM goes by the
+        # code, not the status, and its error keeps the provider's status.
+        cls = NotFoundError
     prefix = f"{provider}: " if provider else ""
     return cls(prefix + message, model=model, llm_provider=provider, status_code=status, body=body)
 

@@ -413,6 +413,28 @@ def test_a_gateway_refusing_the_client_key_names_the_setting():
     assert routing._explain_refusal(403, "nope", replace(target, route="local gateway")) == "nope"
 
 
+@pytest.mark.parametrize("stream", [False, True])
+def test_a_model_the_project_may_not_use_is_not_found_as_in_litellm(fake, stream):
+    # OpenAI sends status 403 with the code model_not_found. LiteLLM goes by the code and keeps the status.
+    with pytest.raises(exceptions.NotFoundError, match="does not have access to model") as refused:
+        theagentrouter.completion(model="openai/err-model-access", messages=HELLO, api_base=fake.url, stream=stream)
+    assert refused.value.status_code == 403 and refused.value.llm_provider == "openai"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        {"message": "Not allowed", "type": "invalid_request_error", "code": "unsupported_country"},
+        {"message": "Not allowed", "type": "insufficient_permissions", "code": "model_not_found"},
+        {"message": "The error was model_not_found", "type": "invalid_request_error"},
+    ],
+)
+def test_other_403s_stay_permission_denied(error):
+    # LiteLLM needs both the type and the code; a message that only mentions the code is not enough here.
+    refused = exceptions.from_http(403, json.dumps({"error": error}), "gpt-5.4-mini", "openai")
+    assert isinstance(refused, exceptions.PermissionDeniedError)
+
+
 def test_a_gateway_refusal_does_not_carry_the_provider_name():
     import httpx
 
