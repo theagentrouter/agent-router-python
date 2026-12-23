@@ -16,6 +16,7 @@ from theagentrouter.compat import litellm
 
 from .test_local_gateway import env as gateway_env
 from .test_local_gateway import fake as gateway_fake
+from .test_local_gateway import needs_aigw, needs_xds_port
 
 env = gateway_env
 fake = gateway_fake
@@ -88,6 +89,44 @@ def test_a_gateway_whose_admin_page_took_its_port_is_not_used(env, monkeypatch, 
         )
     assert started[0].poll() is not None  # stopped, not left holding the port
     assert not (local_gateway.folder() / "state.json").exists()
+
+
+def test_a_gateway_whose_routes_envoy_rejected_does_not_start(env, monkeypatch, tmp_path):
+    # Envoy listens without its routes and answers every call with 404.
+    program = tmp_path / "aigw"
+    lines = (
+        "[warning][config] delta config for type.googleapis.com/envoy.config.route.v3.RouteConfiguration "
+        "rejected: malformed IP address: acme\n"
+        "Envoy AI Gateway listening on http://localhost:12345 (admin http://localhost:12346) after 2.3s"
+    )
+    program.write_text(f"#!{sys.executable}\nimport time\nprint({lines!r}, flush=True)\ntime.sleep(60)\n")
+    program.chmod(0o700)
+    local_gateway._private_dir(local_gateway.folder())
+    monkeypatch.setattr(local_gateway, "_binary", lambda: str(program))
+    monkeypatch.setattr(local_gateway, "_listening", lambda port: True)
+    with pytest.raises(exceptions.APIConnectionError, match="rejected its routes.*malformed IP address: acme"):
+        local_gateway._launch(
+            local_gateway.folder(),
+            dict(os.environ),
+            local_gateway.folder() / "aigw.log",
+            ["openai"],
+            ["openai/gpt-4o-mini"],
+            {},
+            12345,
+            12346,
+        )
+    assert not (local_gateway.folder() / "state.json").exists()  # stopped, not left for the next call
+
+
+@needs_aigw
+@needs_xds_port
+def test_routes_the_real_envoy_rejects_fail_the_start(real_gateway, monkeypatch):
+    if local_gateway._has_ipv6():
+        pytest.skip("this computer has IPv6, so Envoy takes ::1")
+    monkeypatch.setattr(local_gateway, "_has_ipv6", lambda: True)
+    with pytest.raises(exceptions.APIConnectionError, match="malformed IP address: ::1"):
+        ar.completion(model="acme/acme-large", messages=[{"role": "user", "content": "hi"}])
+    assert local_gateway.running() is None
 
 
 def test_the_start_chooses_new_ports_when_the_admin_page_took_one(env, monkeypatch):

@@ -192,6 +192,15 @@ def _endpoint(base: str) -> tuple[str, int, bool, str]:
     return parts.hostname or "", port, tls, parts.path.strip("/")
 
 
+def _has_ipv6() -> bool:
+    """Whether this computer can open an IPv6 socket: the check Envoy makes before it accepts an IPv6 address."""
+    try:
+        socket.socket(socket.AF_INET6, socket.SOCK_STREAM).close()
+        return True
+    except OSError:
+        return False
+
+
 def _is_ip(host: str) -> bool:
     try:
         socket.inet_aton(host)
@@ -304,6 +313,8 @@ spec:
     if local:
         # The Host check stops a web page from reaching the gateway through DNS rebinding: the browser
         # connects from this computer, but sends the page's own name as the Host.
+        # Without IPv6, Envoy refuses ::1 and with it every route, so each call would get 404.
+        ipv6 = "\n            - ::1/128" if _has_ipv6() else ""
         docs.append(
             f"""apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: SecurityPolicy
@@ -322,8 +333,7 @@ spec:
         action: Allow
         principal:
           clientCIDRs:
-            - 127.0.0.1/32
-            - ::1/128
+            - 127.0.0.1/32{ipv6}
           headers:
             - name: host
               values:
@@ -785,6 +795,12 @@ def _backends_ready(admin: int, routes: dict) -> bool:
     return True
 
 
+def _rejected_routes(log_path: Path) -> str | None:
+    """Why Envoy refused the gateway's routes, or None. It listens all the same, and answers every call with 404."""
+    m = re.search(r"RouteConfiguration rejected: (.+)", log_path.read_text(errors="replace"))
+    return m.group(1).strip() if m else None
+
+
 def _alive(pid: int) -> bool:
     if pid <= 1:
         return False
@@ -1164,6 +1180,11 @@ def _launch(
                 # port chosen for the gateway, free until the listener binds it. The admin page would answer every call.
                 if _envoy_admin(log_path) == port:
                     raise _PortTaken(f"Envoy's admin page took port {port}, chosen for the local gateway")
+                # Envoy opens the port only once it has taken or refused the routes, so the log says by now.
+                if rejected := _rejected_routes(log_path):
+                    raise exceptions.APIConnectionError(
+                        f"the local gateway cannot serve calls: Envoy rejected its routes (log: {log_path}): {rejected}"
+                    )
                 return proc
             time.sleep(0.2)
         raise exceptions.Timeout(f"the local gateway did not start within {START_TIMEOUT:.0f}s (log: {log_path})")
