@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """The local gateway: Agent Router's ``aigw``, run by the SDK on the developer's computer.
 
-``pip install theagentrouter`` also installs ``theagentrouter-local-gateway`` on macOS 13+ (Apple chips)
+``pip install theagentrouter`` also installs ``theagentrouter-local-gateway`` on macOS (Apple chips)
 and Linux; it holds the ``aigw`` program. Every call goes through a gateway, and with none set this
 is the one. Nothing else is run by hand:
 
@@ -46,7 +46,7 @@ from . import _files, exceptions
 PACKAGE = "theagentrouter_local_gateway"
 # The local gateway comes with `pip install theagentrouter` on the platforms it is built for.
 MISSING = (
-    "the local gateway is not installed. pip install theagentrouter adds it on macOS 13+ (Apple chips) and "
+    "the local gateway is not installed. pip install theagentrouter adds it on macOS 15.4+ (Apple chips) and "
     "Linux with glibc 2.36+ (x86-64, Arm); with theagentrouter-core alone, or elsewhere, set "
     "AGENTROUTER_BASE_URL to an Agent Router gateway"
 )
@@ -58,10 +58,11 @@ ADMIN_PORT = 0
 # Fixed inside aigw and Envoy Gateway; another aigw on the computer holds them (see _busy_internal).
 EXTPROC_PORT = 1061
 XDS_PORT = 18000
-# The Envoy that aigw downloads and runs. Without it aigw takes the newest release, which can need a
-# newer OS (Envoy 1.40.0 does not start on macOS 14). Envoy Gateway v1.9, inside aigw, targets 1.39.
-# ENVOY_VERSION in the environment overrides it.
-ENVOY_VERSION = "1.39.4"
+# The Envoy that aigw downloads and runs: the default of the Envoy Gateway v1.10 inside it. The macOS build
+# needs macOS 15.4, whose libc++ is the first with std::bad_function_call's key function; 1.39.4 does without
+# it. ENVOY_VERSION in the environment overrides it. aigw does not read that variable when it is given a
+# config, so the config names the version (see config_yaml).
+ENVOY_VERSION = "1.40.2"
 START_ATTEMPTS = 3  # a free port can be taken between choosing it and aigw binding it
 START_TIMEOUT = 180.0  # seconds; the first start may fetch Envoy
 LOCK_TIMEOUT = 30.0  # a start holds the lock for several seconds
@@ -275,6 +276,17 @@ metadata:
   name: theagentrouter
 spec:
   controllerName: gateway.envoyproxy.io/gatewayclass-controller""",
+        # aigw fills in the variable, here and on a server that runs an exported config.
+        f"""apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: theagentrouter
+  namespace: default
+spec:
+  provider:
+    type: Host
+    host:
+      envoyVersion: "${{ENVOY_VERSION:-{ENVOY_VERSION}}}\"""",
         f"""apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
@@ -285,7 +297,12 @@ spec:
   listeners:
     - name: http
       protocol: HTTP
-      port: {port}""",
+      port: {port}
+  infrastructure:
+    parametersRef:
+      group: gateway.envoyproxy.io
+      kind: EnvoyProxy
+      name: theagentrouter""",
         """apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: ClientTrafficPolicy
 metadata:

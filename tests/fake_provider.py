@@ -187,6 +187,24 @@ class FakeProvider:
                             "data: [DONE]\n\n",
                         ]
                     )
+                model = body["model"].split("/")[-1]
+                if model == "empty-stream":
+                    return self._sse(["data: [DONE]\n\n"])
+                if model in ("truncated-stream", "truncated-done", "truncated-usage", "usage-only", "truncated-multi"):
+                    events = []
+                    if model != "usage-only":
+                        events.append('data: {"choices": [{"index": 0, "delta": {"content": "partial"}}]}\n\n')
+                    if model == "truncated-multi":
+                        events.append(
+                            'data: {"choices": [{"index": 1, "delta": {"content": "complete"}, "finish_reason": "stop"}]}\n\n'
+                        )
+                    if model in ("truncated-usage", "usage-only"):
+                        events.append(
+                            'data: {"choices": [], "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}}\n\n'
+                        )
+                    if model in ("truncated-done", "usage-only"):
+                        events.append("data: [DONE]\n\n")
+                    return self._sse(events)
                 messages = body.get("messages", [])
                 text = _last_text(messages)
                 call = body.get("tools") and messages and messages[-1].get("role") != "tool"
@@ -444,6 +462,12 @@ class FakeProvider:
                         )
                     )
                     ev.append(("message_stop", {"type": "message_stop"}))
+                    if body["model"].split("/")[-1] in ("truncated-stream", "truncated-done", "truncated-usage"):
+                        ev = [(n, d) for n, d in ev if n != "message_delta"]
+                        if body["model"].endswith("truncated-usage"):
+                            ev.insert(-1, ("message_delta", {"type": "message_delta", "usage": {"output_tokens": 7}}))
+                        if body["model"].endswith("truncated-stream"):
+                            ev = [(n, d) for n, d in ev if n != "message_stop"]
                     return self._sse([f"event: {n}\ndata: {json.dumps(d)}\n\n" for n, d in ev])
                 content: list[dict[str, Any]]
                 if call:

@@ -934,7 +934,7 @@ class StreamParser:
         if kind == "message_delta":
             self.output_tokens = (event.get("usage") or {}).get("output_tokens", self.output_tokens)
             reason = (event.get("delta") or {}).get("stop_reason")
-            return [self._chunk(Delta(), _STOP.get(reason, "stop"))]
+            return [self._chunk(Delta(), _STOP.get(reason, "stop") if reason else None)]
         if kind == "message_stop":
             self.done = True
             usage = _usage({**self.usage_in, "output_tokens": self.output_tokens})

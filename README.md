@@ -118,8 +118,10 @@ pip install theagentrouter
 
 This installs the SDK and the local gateway. The local gateway is Agent Router's `aigw` program, about 80 MB, and it runs on:
 
-- macOS 13 or newer on Apple chips
+- macOS 15.4 or newer on Apple chips
 - Linux with glibc 2.36 or newer, on x86-64 or Arm
+
+On macOS 13 to 15.3 the default Envoy does not start. Set `ENVOY_VERSION=1.39.4` there, before the first call, to run an older one. We don't test on those versions, so this is best effort.
 
 On any other computer (Windows, Intel Macs, macOS 12 or older, Alpine Linux, Linux with glibc older than 2.36) there is no local gateway, so the same command installs the SDK alone. Calls then need a remote gateway (below).
 
