@@ -5,7 +5,7 @@
     python scripts/release.py 0.1.0a2 --amend    # the same, folded into the last commit instead
 
 It changes the version in the three pyproject.toml files, the exact pins between the packages and
-both __version__ values, and turns "## Unreleased" in CHANGELOG.md into "## [0.1.0a2] - <today>".
+both __version__ values, and turns "## [Unreleased]" in CHANGELOG.md into "## [0.1.0a2] - <today>".
 Then it runs check_release.py, ruff and pytest; if any fails, the files are put back. It never
 pushes: it prints the commands, because pushing the tag publishes to PyPI.
 """
@@ -29,6 +29,8 @@ FILES = (
     "local-gateway/src/theagentrouter_local_gateway/__init__.py",
 )
 RELEASE = re.compile(r"^\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?$")
+# Keep a Changelog writes the heading in brackets; without them is accepted too.
+UNRELEASED = re.compile(r"^## (?:\[Unreleased\]|Unreleased)$", re.MULTILINE)
 
 
 def _run(*cmd: str, capture: bool = False) -> str:
@@ -47,15 +49,15 @@ def set_version(version: str, today: str) -> None:
     """Write ``version`` everywhere the current one is, and date the changelog's Unreleased notes."""
     changelog = ROOT / "CHANGELOG.md"
     text = changelog.read_text()
-    if not re.search(r"^## Unreleased$", text, re.MULTILINE):  # checked before anything is written
-        raise SystemExit('CHANGELOG.md has no "## Unreleased" section to release')
+    if not UNRELEASED.search(text):  # checked before anything is written
+        raise SystemExit('CHANGELOG.md has no "## [Unreleased]" section to release')
     current = current_version()
     for name in FILES:
         path = ROOT / name
         path.write_text(
             path.read_text().replace(f'"{current}"', f'"{version}"').replace(f"=={current}", f"=={version}")
         )
-    changelog.write_text(re.sub(r"^## Unreleased$", f"## [{version}] - {today}", text, count=1, flags=re.MULTILINE))
+    changelog.write_text(UNRELEASED.sub(f"## [{version}] - {today}", text, count=1))
 
 
 def main() -> None:
