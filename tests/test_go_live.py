@@ -32,11 +32,14 @@ TOOLS = [{"type": "function", "function": {"name": "lookup", "parameters": {"typ
 # ---- who can call the local gateway -------------------------------------------------------------
 
 
-def test_local_gateway_config_answers_only_this_computer(env):
+@pytest.mark.parametrize("ipv6", [True, False])
+def test_local_gateway_config_answers_only_this_computer(env, monkeypatch, ipv6):
+    monkeypatch.setattr(local_gateway, "_has_ipv6", lambda: ipv6)
     config = local_gateway.config_yaml(["openai"], {"OPENAI_API_KEY": "k"}, port=1975, models=[])
     policy = next(d for d in config.split("\n---\n") if "kind: SecurityPolicy" in d)
     assert "defaultAction: Deny" in policy
-    assert "- 127.0.0.1/32" in policy and "- ::1/128" in policy
+    assert "clientCIDRs:\n            - 127.0.0.1/32\n" in policy
+    assert ("\n            - ::1/128\n" in policy) is ipv6  # Envoy without IPv6 rejects it, and every route with it
     assert '- "127.0.0.1:1975"' in policy and '- "localhost:1975"' in policy and '- "[::1]:1975"' in policy
     assert "clientCIDRs" not in local_gateway.export_config(providers=["openai"])  # a server serves the network
 

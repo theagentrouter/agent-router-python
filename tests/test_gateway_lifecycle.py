@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 import pytest
@@ -16,6 +17,7 @@ from theagentrouter.compat import litellm
 
 from .test_local_gateway import env as gateway_env
 from .test_local_gateway import fake as gateway_fake
+from .test_local_gateway import needs_aigw, needs_xds_port
 
 env = gateway_env
 fake = gateway_fake
@@ -90,6 +92,44 @@ def test_a_gateway_whose_admin_page_took_its_port_is_not_used(env, monkeypatch, 
     assert not (local_gateway.folder() / "state.json").exists()
 
 
+def test_a_gateway_whose_routes_envoy_rejected_does_not_start(env, monkeypatch, tmp_path):
+    # Envoy listens without its routes and answers every call with 404.
+    program = tmp_path / "aigw"
+    lines = (
+        "[warning][config] delta config for type.googleapis.com/envoy.config.route.v3.RouteConfiguration "
+        "rejected: malformed IP address: acme\n"
+        "Envoy AI Gateway listening on http://localhost:12345 (admin http://localhost:12346) after 2.3s"
+    )
+    program.write_text(f"#!{sys.executable}\nimport time\nprint({lines!r}, flush=True)\ntime.sleep(60)\n")
+    program.chmod(0o700)
+    local_gateway._private_dir(local_gateway.folder())
+    monkeypatch.setattr(local_gateway, "_binary", lambda: str(program))
+    monkeypatch.setattr(local_gateway, "_listening", lambda port: True)
+    with pytest.raises(exceptions.APIConnectionError, match="rejected its routes.*malformed IP address: acme"):
+        local_gateway._launch(
+            local_gateway.folder(),
+            dict(os.environ),
+            local_gateway.folder() / "aigw.log",
+            ["openai"],
+            ["openai/gpt-4o-mini"],
+            {},
+            12345,
+            12346,
+        )
+    assert not (local_gateway.folder() / "state.json").exists()  # stopped, not left for the next call
+
+
+@needs_aigw
+@needs_xds_port
+def test_routes_the_real_envoy_rejects_fail_the_start(real_gateway, monkeypatch):
+    if local_gateway._has_ipv6():
+        pytest.skip("this computer has IPv6, so Envoy takes ::1")
+    monkeypatch.setattr(local_gateway, "_has_ipv6", lambda: True)
+    with pytest.raises(exceptions.APIConnectionError, match="malformed IP address: ::1"):
+        ar.completion(model="acme/acme-large", messages=[{"role": "user", "content": "hi"}])
+    assert local_gateway.running() is None
+
+
 def test_the_start_chooses_new_ports_when_the_admin_page_took_one(env, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "acme")
     monkeypatch.setattr(local_gateway, "PORT", 0)
@@ -154,6 +194,29 @@ def test_start_lock_times_out_between_processes(env, monkeypatch):
         proc.terminate()
         proc.wait()
         proc.stdout.close()
+
+
+def test_the_start_lock_waits_as_long_as_a_start_may_take():
+    # A first start downloads Envoy while it holds the lock; parallel calls must not give up before it does.
+    assert local_gateway.LOCK_TIMEOUT >= local_gateway.START_TIMEOUT + local_gateway.BACKENDS_READY_TIMEOUT
+
+
+def test_parallel_first_calls_share_one_slow_start(env, monkeypatch):
+    # The real times in miniature: the start takes most of its limit.
+    ratio = local_gateway.LOCK_TIMEOUT / local_gateway.START_TIMEOUT
+    monkeypatch.setattr(local_gateway, "LOCK_TIMEOUT", ratio)
+    started = []
+
+    def start(providers, models, routes=None):
+        time.sleep(0.8)
+        started.append({"providers": providers, "models": models, "versions": local_gateway.versions()})
+        return started[0]
+
+    monkeypatch.setattr(local_gateway, "_start", start)
+    monkeypatch.setattr(local_gateway, "running", lambda: started[0] if started else None)
+    with ThreadPoolExecutor(3) as pool:
+        states = list(pool.map(local_gateway.ensure, ["openai/gpt-4o-mini"] * 3))
+    assert len(started) == 1 and all(state is started[0] for state in states)
 
 
 def test_runtime_symlink_is_rejected_before_start(env, tmp_path, monkeypatch):

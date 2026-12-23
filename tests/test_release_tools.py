@@ -69,13 +69,14 @@ def test_release_checks_reject_wrong_tag(monkeypatch):
         script.main()
 
 
-def test_release_sets_the_version_everywhere(tmp_path, monkeypatch):
+@pytest.mark.parametrize("heading", ["## [Unreleased]", "## Unreleased"])
+def test_release_sets_the_version_everywhere(tmp_path, monkeypatch, heading):
     script = _script("release")
     for name in (*script.FILES, "CHANGELOG.md"):
         target = tmp_path / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / name, target)
-    (tmp_path / "CHANGELOG.md").write_text("# Changelog\n\n## Unreleased\n\n- A change.\n")
+    (tmp_path / "CHANGELOG.md").write_text(f"# Changelog\n\n{heading}\n\n- A change.\n")
     script.ROOT = tmp_path
     current = script.current_version()
     script.set_version("9.8.7a6", "2026-10-13")
@@ -88,8 +89,24 @@ def test_release_sets_the_version_everywhere(tmp_path, monkeypatch):
     check.ROOT = tmp_path
     monkeypatch.setattr(sys, "argv", ["check_release", "--tag", "v9.8.7a6"])
     check.main()
-    with pytest.raises(SystemExit, match='no "## Unreleased"'):
+    with pytest.raises(SystemExit, match=r'no "## \[Unreleased\]"'):
         script.set_version("9.8.8", "2026-10-14")
+
+
+def test_release_accepts_the_repositorys_changelog(tmp_path):
+    # The real file, so a change to its heading fails here and not at the next release.
+    script = _script("release")
+    changelog = (ROOT / "CHANGELOG.md").read_text()
+    if changelog.split("\n## ", 1)[1].startswith(f"[{script.current_version()}] - "):
+        pytest.skip("this version is just released: there are no unreleased notes yet")
+    for name in (*script.FILES, "CHANGELOG.md"):
+        target = tmp_path / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / name, target)
+    script.ROOT = tmp_path
+    script.set_version("9.8.7", "2026-10-13")
+    released = (tmp_path / "CHANGELOG.md").read_text()
+    assert "\n## [9.8.7] - 2026-10-13\n" in released and "Unreleased" not in released.split("\n## ", 2)[1]
 
 
 @pytest.mark.parametrize("extra", [[], ["--amend"]])

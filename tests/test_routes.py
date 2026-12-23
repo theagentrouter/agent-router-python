@@ -419,6 +419,90 @@ def test_changed_routes_restart_the_gateway(env, installed, monkeypatch):
     assert calls == ["stop", ("start", ["chat"])]
 
 
+@pytest.fixture
+def gateway_starts(env, installed, monkeypatch):
+    """The provider lists the gateway was started with. No aigw runs; its state is what a real start writes."""
+    monkeypatch.setattr(local_gateway, "_left_out_warned", set())
+    monkeypatch.setattr(local_gateway, "_busy_internal", lambda: None)
+    monkeypatch.setattr(local_gateway, "_envoy_admin", lambda log_path: None)
+    monkeypatch.setattr(local_gateway, "_alive", lambda pid: True)
+    monkeypatch.setattr(local_gateway, "_listening", lambda port, timeout=0.5: True)
+    monkeypatch.setattr(local_gateway, "_terminate", lambda pid, timeout: None)
+    monkeypatch.setattr(local_gateway, "_is_gateway", lambda pid: True)
+    starts = []
+
+    class Process:
+        pid = 4242
+
+    def launch(home, environ, log_path, providers, models, served, port, admin_port):
+        starts.append((providers, served))
+        return Process()
+
+    monkeypatch.setattr(local_gateway, "_launch", launch)
+    return starts
+
+
+def test_a_route_without_a_key_does_not_block_other_calls(gateway_starts):
+    ar.route("fast", primary="groq/acme-llama")
+    with pytest.warns(UserWarning, match=r"groq/acme-llama from route 'fast'.*groq: GROQ_API_KEY"):
+        state = local_gateway.ensure("openai/gpt-4o")
+    assert state["providers"] == ["anthropic", "openai"] and state["routes"] == []
+    with pytest.raises(exceptions.AuthenticationError, match=r"route 'fast'.*groq: GROQ_API_KEY"):
+        ar.completion(model="fast", messages=HELLO)
+    assert len(gateway_starts) == 1  # the failing call left the gateway running
+
+
+def test_a_route_works_with_the_models_that_have_keys(gateway_starts):
+    ar.route(
+        "chat", primary=["groq/acme-llama", "openai/gpt-4o"], fallbacks=["mistral/a", "anthropic/claude-haiku-5-5"]
+    )
+    with pytest.warns(UserWarning, match="groq/acme-llama, mistral/a from route 'chat'"):
+        state = local_gateway.ensure("chat")
+    served = gateway_starts[0][1]["chat"]
+    assert served.tiers == (("openai/gpt-4o",), ("anthropic/claude-haiku-5-5",))
+    assert state["routes_left_out"] == {"chat": ["groq/acme-llama", "mistral/a"]}
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # warned once
+        assert local_gateway.ensure("chat")["pid"] == state["pid"]
+    assert len(gateway_starts) == 1
+
+
+@pytest.mark.filterwarnings("ignore:the local gateway left out")
+def test_a_program_with_the_missing_key_gets_the_whole_route(gateway_starts, monkeypatch):
+    r = ar.route("chat", primary="openai/gpt-4o", fallbacks=["groq/acme-llama"])
+    local_gateway.ensure("chat")
+    monkeypatch.setenv("GROQ_API_KEY", "acme-groq")
+    local_gateway.ensure("openai/gpt-4o")  # does not use the route: no restart
+    assert len(gateway_starts) == 1
+    state = local_gateway.ensure("chat")
+    assert len(gateway_starts) == 2 and gateway_starts[1][1] == {"chat": r} and state["routes_left_out"] == {}
+    # The first program still lacks the key, and uses the whole route as it runs.
+    monkeypatch.delenv("GROQ_API_KEY")
+    local_gateway.ensure("chat")
+    assert len(gateway_starts) == 2
+
+
+@pytest.mark.filterwarnings("ignore:the local gateway left out")
+def test_a_program_that_cannot_restart_the_gateway_uses_the_route_as_it_runs(gateway_starts, monkeypatch):
+    ar.route("chat", primary="openai/gpt-4o", fallbacks=["groq/acme-llama"])
+    local_gateway.ensure("chat")
+    monkeypatch.setenv("GROQ_API_KEY", "acme-groq")
+    monkeypatch.delenv("OPENAI_API_KEY")  # a restart from here would take OpenAI from the others
+    local_gateway.ensure("chat")
+    assert len(gateway_starts) == 1
+
+
+def test_the_models_left_in_a_tier_keep_their_shares():
+    def usable(weights):
+        r = routes.Route("chat", (("groq/a", "openai/b", "openai/c"), ("groq/d",)), weights=weights)
+        return local_gateway._usable_routes({"chat": r}, ["openai"])[0]["chat"]
+
+    assert usable(((5, 3, 1), (1,))).tiers == (("openai/b", "openai/c"),)
+    assert usable(((5, 3, 1), (1,))).weights == ((3, 1),)
+    assert usable(((5, 0, 0), (1,))).weights == ((1, 1),)  # LiteLLM shares equally when no weight is left
+    assert usable(()).weights == ()
+
+
 def test_unknown_name_says_how_to_define_a_route(env):
     with pytest.raises(exceptions.BadRequestError, match=r"theagentrouter\.route\(\)"):
         ar.completion(model="chat", messages=HELLO)
@@ -648,6 +732,23 @@ def test_real_gateway_falls_back_to_the_next_model(real_gateway, second_fake):
         ("acme-small", "Bearer acme2-secret")
     ]
     assert resp._hidden_params["served_by"] == "acme2/acme-small"
+
+
+@needs_aigw
+@needs_xds_port
+def test_real_gateway_serves_a_route_without_the_model_that_lacks_a_key(real_gateway, monkeypatch):
+    monkeypatch.setattr(local_gateway, "_left_out_warned", set())
+    ar.route("chat", primary="acme2/acme-small", fallbacks=["acme/acme-large"])
+    ar.route("unusable", primary="acme2/acme-small")
+    with pytest.warns(UserWarning, match="acme2: ACME2_KEY"):
+        assert ar.completion(model="acme/acme-other", messages=HELLO).choices[0].message.content
+    resp = ar.completion(model="chat", messages=HELLO)
+    assert resp._hidden_params["served_by"] == "acme/acme-large"
+    with pytest.raises(exceptions.AuthenticationError, match="route 'unusable'.*acme2: ACME2_KEY"):
+        ar.completion(model="unusable", messages=HELLO)
+    # A program with the key gets the whole route, by a restart.
+    monkeypatch.setenv("ACME2_KEY", "acme2-secret")
+    assert ar.completion(model="chat", messages=HELLO)._hidden_params["served_by"] == "acme2/acme-small"
 
 
 @needs_aigw
