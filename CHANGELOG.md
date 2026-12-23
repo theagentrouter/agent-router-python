@@ -7,10 +7,13 @@ All notable changes to this project are listed here. The format follows [Keep a 
 ### Changed
 
 - The local gateway package carries the published Agent Router `aigw` v1.3.0 (was v1.2.0). `THIRD_PARTY_NOTICES.txt` lists the Go modules in the new build.
+- The local gateway runs Envoy 1.40.2 (was 1.39.4) and needs macOS 15.4 or newer on a Mac (was macOS 13). On macOS 13 to 15.3, set `ENVOY_VERSION=1.39.4` before the first call to keep the older Envoy; this is best effort and not tested there.
 
 ### Fixed
 
+- Sync and async completion streams raise `APIConnectionError` when a choice ends without a finish reason or the provider sends only usage data.
 - OpenAI Agents SDK 0.28 agents run tools again after `install_as_litellm()`. 0.28 drops a response's tool calls unless they are LiteLLM's `ChatCompletionMessageToolCall`, so a non-streaming `Runner.run()` ended with no tool call and an empty `final_output`. The tool calls on responses and stream chunks now count as `litellm.types.utils.ChatCompletionMessageToolCall` and `ChatCompletionDeltaToolCall`, as in LiteLLM.
+- The local gateway runs the Envoy version the SDK chooses, or the one in `ENVOY_VERSION`. With `aigw` v1.3.0 both were ignored. `export_config()` names the version too, so a server no longer needs `ENVOY_VERSION` set.
 
 ## [0.1.0a12] - 2026-11-06
 

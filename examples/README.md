@@ -2,7 +2,7 @@
 
 Each file runs on its own. Set the provider keys it names in the environment, then run it from the repository root, for example `OPENAI_API_KEY=... python examples/first_calls/one_call.py`.
 
-Every example goes through the local gateway, Agent Router on this computer, which comes with `pip install theagentrouter` on macOS 13 or newer on Apple chips and on Linux with glibc 2.36 or newer. Elsewhere, set `AGENTROUTER_BASE_URL` to an Agent Router gateway. The local gateway keeps running after an example ends; the next example uses it.
+Every example goes through the local gateway, Agent Router on this computer, which comes with `pip install theagentrouter` on macOS 15.4 or newer on Apple chips and on Linux with glibc 2.36 or newer. Elsewhere, set `AGENTROUTER_BASE_URL` to an Agent Router gateway. The local gateway keeps running after an example ends; the next example uses it.
 
 Routes are saved on the computer, so a route one example defines stays until it is redefined or removed with `theagentrouter.remove_route(name)`.
 

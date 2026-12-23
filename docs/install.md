@@ -35,8 +35,10 @@ To get the local gateway too, build its package (below), then `pip install ./age
 
 `pip install theagentrouter` also installs `theagentrouter-local-gateway`, which holds Agent Router's `aigw` program. It runs on:
 
-- macOS 13 or newer on Apple chips
+- macOS 15.4 or newer on Apple chips
 - Linux with glibc 2.36 or newer, on x86-64 or Arm
+
+On macOS 13 to 15.3 the default Envoy does not start. Set `ENVOY_VERSION=1.39.4` there, before the first call, to run an older one. We don't test on those versions, so this is best effort.
 
 There is nothing else to run: the first call starts it. The very first start also downloads Envoy, the proxy `aigw` runs, into `~/.local/share/aigw` (about 100 MB), so it needs the internet and can take a minute; later starts take a few seconds. An SDK upgrade that moves to a newer `aigw` downloads its Envoy the same way and leaves the old one in that folder. See [Usage: the local gateway](usage.md#the-local-gateway).
 
