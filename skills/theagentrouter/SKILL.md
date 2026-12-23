@@ -37,7 +37,7 @@ The SDK never calls a provider itself; every call goes through Agent Router.
 
 1. `api_base=` on a call: that endpoint, for that call only (LiteLLM's argument).
 2. `AGENTROUTER_BASE_URL` set: every call goes to that gateway, with `AGENTROUTER_API_KEY`.
-3. Otherwise the local gateway: Agent Router on this computer, installed with the SDK on macOS 13+ (Apple chips) and Linux, started by the first call. It reads provider keys from the environment, so `api_key=` without `api_base=` has no effect. No command to run.
+3. Otherwise the local gateway: Agent Router on this computer, installed with the SDK on macOS 15.4+ (Apple chips) and Linux, started by the first call. It reads provider keys from the environment, so `api_key=` without `api_base=` has no effect. No command to run.
 
 ## Fallbacks, retries, limits
 

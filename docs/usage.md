@@ -243,7 +243,7 @@ except exceptions.RateLimitError:
 | `RateLimitError` | Too many requests |
 | `BudgetExceededError` | A gateway's budget is used up. It is a kind of `RateLimitError` |
 | `Timeout` | No answer within `timeout` |
-| `APIConnectionError` | The provider or gateway could not be reached, or the local gateway could not start (the message says why) |
+| `APIConnectionError` | The provider or gateway could not be reached, the local gateway could not start, or a stream was cut off before a finish reason arrived for every choice (the message says why) |
 | `InternalServerError`, `BadGatewayError`, `ServiceUnavailableError` | The provider or gateway failed |
 
 ## Cost and model details
@@ -354,7 +354,7 @@ Set the gateway's address with or without the `/v1` that OpenAI clients add; the
 
 ### The local gateway
 
-It comes with `pip install theagentrouter` on macOS 13 or newer on Apple chips and on Linux with glibc 2.36 or newer (not with `theagentrouter-core`, the SDK alone). There is nothing else to run. The first call starts Agent Router's `aigw` on a free port chosen at start, answering only programs on this computer, and says so once:
+It comes with `pip install theagentrouter` on macOS 15.4 or newer on Apple chips and on Linux with glibc 2.36 or newer (not with `theagentrouter-core`, the SDK alone). There is nothing else to run. The first call starts Agent Router's `aigw` on a free port chosen at start, answering only programs on this computer, and says so once:
 
 ```
 theagentrouter: started the local gateway on http://127.0.0.1:52413 (providers from your environment: anthropic, bedrock, openai).
@@ -430,8 +430,10 @@ Path("config.yaml").write_text(local_gateway.export_config(port=1975))
 ```sh
 export AGENTROUTER_API_KEY=...             # the server client key; set it on clients too
 AIGW=$(python -c "from theagentrouter_local_gateway import binary_path; print(binary_path())")
-ENVOY_VERSION=1.39.4 "$AIGW" run config.yaml   # provider keys come from the server environment
+"$AIGW" run config.yaml                    # provider keys come from the server environment
 ```
+
+The config names the Envoy version that the SDK's local gateway runs. Set `ENVOY_VERSION` on the server to run another one.
 
 What the file holds:
 

@@ -1,6 +1,6 @@
 # theagentrouter-local-gateway
 
-Agent Router's `aigw` program, packaged for [theagentrouter](https://github.com/theagentrouter/agent-router-python)'s local gateway. `pip install theagentrouter` installs it with the SDK on macOS 13+ (Apple chips) and Linux:
+Agent Router's `aigw` program, packaged for [theagentrouter](https://github.com/theagentrouter/agent-router-python)'s local gateway. `pip install theagentrouter` installs it with the SDK on macOS 15.4+ (Apple chips) and Linux:
 
 ```sh
 pip install theagentrouter

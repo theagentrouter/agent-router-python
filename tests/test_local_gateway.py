@@ -13,6 +13,7 @@ import os
 import socket
 import subprocess
 import sys
+import urllib.request
 
 import pytest
 
@@ -149,6 +150,21 @@ def test_export_config_for_a_team_gateway(env, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY")
     with pytest.raises(exceptions.BadRequestError, match="no provider keys are set here"):
         local_gateway.export_config()
+
+
+@pytest.mark.parametrize("exported", [False, True])
+def test_the_config_names_the_envoy_version(env, exported):
+    # aigw reads ENVOY_VERSION only for a config it writes itself; in this one it fills in the variable.
+    config = (
+        local_gateway.export_config(providers=["openai"])
+        if exported
+        else local_gateway.config_yaml(["openai"], dict(os.environ), port=1975, models=[])
+    )
+    docs = config.split("\n---\n")
+    proxy = next(d for d in docs if "kind: EnvoyProxy\n" in d and d.startswith("apiVersion: gateway.envoyproxy.io"))
+    assert f'envoyVersion: "${{ENVOY_VERSION:-{local_gateway.ENVOY_VERSION}}}"' in proxy
+    gateway = next(d for d in docs if "\nkind: Gateway\n" in d)
+    assert "parametersRef:" in gateway and "kind: EnvoyProxy" in gateway
 
 
 def test_rules_are_spread_over_routes_of_at_most_15(env):
@@ -406,6 +422,22 @@ def test_real_gateway_reaches_azure_openai(real_gateway, monkeypatch):
     assert path == "/openai/deployments/acme-deployment/chat/completions?api-version=2024-10-21"
     assert headers["api-key"] == "azure-secret" and "authorization" not in headers
     assert body["max_completion_tokens"] == 50 and "max_tokens" not in body
+
+
+def _running_envoy() -> str:
+    """The version of the Envoy the local gateway runs, from Envoy's admin page."""
+    admin = local_gateway._envoy_admin(local_gateway.folder() / "aigw.log")
+    with urllib.request.urlopen(f"http://127.0.0.1:{admin}/server_info", timeout=5) as reply:
+        return json.load(reply)["version"].split("/")[1]
+
+
+@needs_aigw
+@needs_xds_port
+def test_real_gateway_runs_the_pinned_envoy(real_gateway, monkeypatch):
+    # An aigw update can stop reading the version where the SDK writes it, and take its own default.
+    monkeypatch.delenv("ENVOY_VERSION", raising=False)
+    theagentrouter.completion(model="acme/acme-large", messages=HELLO)
+    assert _running_envoy() == local_gateway.ENVOY_VERSION
 
 
 @needs_aigw
